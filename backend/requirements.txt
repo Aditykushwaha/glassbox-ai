@@ -1,0 +1,31 @@
+# ── Web framework ─────────────────────────────────────────────────────────────
+fastapi>=0.115.0,<1.0.0
+uvicorn[standard]>=0.34.0,<1.0.0
+python-multipart>=0.0.20,<1.0.0
+
+# ── Validation & settings ─────────────────────────────────────────────────────
+pydantic>=2.7.4,<3.0.0
+pydantic-settings>=2.5.0,<3.0.0
+
+# ── Google GenAI SDK (2.x — stable; avoids httpx2 breaking change in 3.x) ─────
+# Models: gemini-2.0-flash (generation), gemini-embedding-001 (embedding)
+google-genai>=2.5.0,<3.0.0
+
+# ── LangGraph agent orchestration ─────────────────────────────────────────────
+# IMPORTANT: langchain-core 1.x is REQUIRED by langgraph 1.x — do NOT use 0.3.x
+langgraph>=1.2.0,<2.0.0
+langchain-core>=1.0.0,<2.0.0
+
+# ── Vector database ───────────────────────────────────────────────────────────
+chromadb>=1.0.0,<2.0.0
+
+# ── PDF extraction ────────────────────────────────────────────────────────────
+# Import as: import pymupdf  (not fitz — legacy name)
+pymupdf>=1.24.0,<2.0.0
+
+# ── HTTP client ───────────────────────────────────────────────────────────────
+httpx>=0.27.0,<1.0.0
+
+# ── Testing ───────────────────────────────────────────────────────────────────
+pytest>=8.3.0,<9.0.0
+pytest-asyncio>=0.24.0,<1.0.0

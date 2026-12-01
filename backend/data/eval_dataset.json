@@ -1,0 +1,92 @@
+[
+  {
+    "id": 1,
+    "category": "pdf_answerable",
+    "question": "What is Retrieval Augmented Generation (RAG)?",
+    "expected_route": "RETRIEVAL",
+    "note": "Should be answered from the uploaded document"
+  },
+  {
+    "id": 2,
+    "category": "pdf_answerable",
+    "question": "Summarise the main concepts discussed in the document.",
+    "expected_route": "RETRIEVAL",
+    "note": "Should retrieve multiple chunks"
+  },
+  {
+    "id": 3,
+    "category": "pdf_answerable",
+    "question": "What are the key differences between fine-tuning and RAG?",
+    "expected_route": "RETRIEVAL",
+    "note": "Comparative question requiring retrieval"
+  },
+  {
+    "id": 4,
+    "category": "pdf_answerable",
+    "question": "What embedding models are discussed in the document?",
+    "expected_route": "RETRIEVAL",
+    "note": "Specific factual question"
+  },
+  {
+    "id": 5,
+    "category": "pdf_not_answerable",
+    "question": "What is the weather forecast for Mumbai tomorrow?",
+    "expected_route": "RETRIEVAL",
+    "expected_eval": "Unsupported",
+    "note": "Should retrieve (keyword match) but answer should say insufficient info"
+  },
+  {
+    "id": 6,
+    "category": "pdf_not_answerable",
+    "question": "Who won the most recent FIFA World Cup?",
+    "expected_route": "RETRIEVAL",
+    "expected_eval": "Unsupported",
+    "note": "Sports question unrelated to AI documents"
+  },
+  {
+    "id": 7,
+    "category": "pdf_not_answerable",
+    "question": "What is the GDP of Germany in 2025?",
+    "expected_route": "RETRIEVAL",
+    "expected_eval": "Unsupported",
+    "note": "Economic statistic not in AI document"
+  },
+  {
+    "id": 8,
+    "category": "math",
+    "question": "What is 2^10 + 150?",
+    "expected_route": "CALCULATOR",
+    "expected_answer_contains": "1174",
+    "note": "Tests caret exponentiation: 2^10 = 1024, 1024+150 = 1174"
+  },
+  {
+    "id": 9,
+    "category": "math",
+    "question": "Calculate (3.5 * 8) / 2",
+    "expected_route": "CALCULATOR",
+    "expected_answer_contains": "14",
+    "note": "Float arithmetic with parentheses"
+  },
+  {
+    "id": 10,
+    "category": "math",
+    "question": "What is 17 mod 5?",
+    "expected_route": "CALCULATOR",
+    "expected_answer_contains": "2",
+    "note": "Modulo operation"
+  },
+  {
+    "id": 11,
+    "category": "conversational",
+    "question": "What is your name?",
+    "expected_route": "DIRECT",
+    "note": "Simple greeting — no retrieval needed"
+  },
+  {
+    "id": 12,
+    "category": "conversational",
+    "question": "Can you explain what a large language model is in simple terms?",
+    "expected_route": "DIRECT",
+    "note": "General knowledge question — no document needed"
+  }
+]
