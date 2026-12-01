@@ -117,9 +117,14 @@ async def chat(request: ChatRequest) -> ChatResponse:
                 detail=f"Document(s) not found: {invalid_ids}. Use GET /api/documents to list valid IDs.",
             )
 
+    history_payload = [
+        {"role": msg.role, "content": msg.content}
+        for msg in request.history
+    ]
+
     logger.info(
-        "Chat request: query=%r, top_k=%d, doc_filter=%s",
-        request.query[:60], request.top_k, request.document_ids,
+        "Chat request: query=%r, top_k=%d, doc_filter=%s, history_len=%d",
+        request.query[:60], request.top_k, request.document_ids, len(history_payload),
     )
 
     # Run the full agent pipeline (single execution; never duplicates retrieval)
@@ -128,6 +133,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
             query=request.query,
             top_k=request.top_k,
             document_ids=request.document_ids,
+            history=history_payload,
         )
     except Exception as exc:
         logger.error("Agent pipeline failed: %s", exc, exc_info=True)
@@ -166,6 +172,7 @@ async def chat(request: ChatRequest) -> ChatResponse:
         answer=result.get("answer", ""),
         route=result.get("route", "DIRECT"),
         route_reason=result.get("route_reason", ""),
+        routing_method=result.get("routing_method"),
         tools_called=result.get("tools_called", []),
         retrieved_sources=retrieved_sources,
         evaluation=result.get("evaluation"),

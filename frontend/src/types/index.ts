@@ -34,20 +34,29 @@ export interface LatencyMetrics {
   total_ms: number;
 }
 
+export type RoutingMethod = 'deterministic' | 'llm' | 'fallback';
+
 export interface ChatResponse {
   answer: string;
   route: Route;
   route_reason: string;
+  routing_method?: RoutingMethod | null;
   tools_called: string[];
   retrieved_sources: SourceChunk[];
   evaluation: EvaluationResult | null;
   latency: LatencyMetrics;
 }
 
+export interface ChatHistoryMessage {
+  role: 'user' | 'assistant';
+  content: string;
+}
+
 export interface ChatRequest {
   query: string;
   top_k?: number;
   document_ids?: string[] | null;
+  history?: ChatHistoryMessage[];
 }
 
 export interface DocumentRecord {

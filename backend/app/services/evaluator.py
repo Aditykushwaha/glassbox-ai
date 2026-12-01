@@ -92,7 +92,7 @@ CRITICAL RULES:
 1. Base your evaluation ONLY on the text content of the retrieved chunks above.
 2. Do NOT use retrieval similarity scores as evidence of factual correctness.
 3. Do NOT draw on general knowledge — only what is in the retrieved chunks counts.
-4. If the answer says "the document does not provide enough information", that is correct behaviour; do not penalise it unless it also makes unsupported factual claims.
+4. If the answer accurately says "the document does not provide enough information" OR honestly asks the user for missing external information needed to complete the task (such as a target job description for an ATS score) without fabricating document facts, that is correct behaviour; do not penalise it unless it also makes unsupported factual claims about the document content.
 
 ## Scoring Rubric
 

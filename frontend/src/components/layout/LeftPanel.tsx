@@ -1,14 +1,12 @@
-import { useState, useRef } from 'react';
+import { useState } from 'react';
 import {
   Brain,
   FileText,
   MessageSquare,
   Trash2,
-  Upload,
   ChevronDown,
   ChevronUp,
   X,
-  FileUp,
   Zap,
   BookOpen,
   Calculator,
@@ -38,8 +36,7 @@ export function LeftPanel({ chat, docs }: LeftPanelProps) {
   const [topK] = useState(5);
 
   const handleSendMessage = (text: string) => {
-    const docIds = docs.documents.length > 0 ? null : null; // null = all docs
-    chat.sendMessage(text, topK, docIds);
+    chat.sendMessage(text, topK, null); // null = search across all uploaded docs
   };
 
   const handleSuggestedQuestion = (question: string) => {

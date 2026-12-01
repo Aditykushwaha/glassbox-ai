@@ -6,7 +6,6 @@ from __future__ import annotations
 
 import logging
 from dataclasses import dataclass
-from pathlib import Path
 from typing import List
 
 logger = logging.getLogger(__name__)
@@ -145,9 +144,6 @@ def process_pdf(
     logger.info("Processing PDF '%s' (doc_id=%s)", filename, document_id)
     pages = extract_text_by_page(pdf_bytes, filename)
     page_count = len(pages)
-
-    # Warn about pages with no text (scanned pages in otherwise readable PDF)
-    all_pages = set(range(1, page_count + 2))
 
     chunks = build_chunks(
         document_id=document_id,

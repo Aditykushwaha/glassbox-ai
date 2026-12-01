@@ -1,8 +1,26 @@
 // GlassBox AI — useChat hook
 import { useState, useCallback } from 'react';
 // generateId() defined below — no external uuid dependency needed
-import type { Message, ChatResponse, InspectorTab } from '../types';
+import type { Message, ChatResponse, ChatHistoryMessage, InspectorTab } from '../types';
 import { sendChat, extractErrorMessage } from '../services/api';
+
+const MAX_HISTORY_MESSAGES = 8;
+const MAX_HISTORY_CHARS = 8000;
+
+function buildChatHistory(messages: Message[]): ChatHistoryMessage[] {
+  return messages
+    .filter(
+      (m) =>
+        !m.isLoading &&
+        m.content.trim().length > 0 &&
+        (m.role === 'user' || Boolean(m.chatResponse)),
+    )
+    .slice(-MAX_HISTORY_MESSAGES)
+    .map((m) => ({
+      role: m.role,
+      content: m.content.trim().slice(0, MAX_HISTORY_CHARS),
+    }));
+}
 
 function generateId(): string {
   return Math.random().toString(36).slice(2) + Date.now().toString(36);
@@ -49,6 +67,8 @@ export function useChat(): UseChatReturn {
         isLoading: true,
       };
 
+      const history = buildChatHistory(messages);
+
       setMessages((prev) => [...prev, userMsg, assistantPlaceholder]);
       setIsLoading(true);
       setError(null);
@@ -58,6 +78,7 @@ export function useChat(): UseChatReturn {
           query: query.trim(),
           top_k: topK,
           document_ids: documentIds,
+          history,
         });
 
         setLastResponse(response);
@@ -75,17 +96,11 @@ export function useChat(): UseChatReturn {
           prev.map((m) => (m.id === assistantPlaceholder.id ? assistantMsg : m)),
         );
 
-        // Auto-switch inspector tab based on route
-        if (response.route === 'RETRIEVAL') {
-          setActiveInspectorTab('trace');
-        } else if (response.route === 'CALCULATOR') {
-          setActiveInspectorTab('trace');
-        } else {
-          setActiveInspectorTab('trace');
-        }
+        setActiveInspectorTab('trace');
       } catch (err) {
         const msg = extractErrorMessage(err);
         setError(msg);
+        setLastResponse(null);
 
         const errorMsg: Message = {
           id: assistantPlaceholder.id,
@@ -102,7 +117,7 @@ export function useChat(): UseChatReturn {
         setIsLoading(false);
       }
     },
-    [isLoading],
+    [isLoading, messages],
   );
 
   const clearChat = useCallback(() => {

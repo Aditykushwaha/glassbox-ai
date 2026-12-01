@@ -202,16 +202,64 @@ _CALC_PREFIX_RE = re.compile(
 _BINARY_OP_RE = re.compile(r"\d\s*[+\-*/%^]\s*[\d(]")
 
 _DOCUMENT_KEYWORDS_RE = re.compile(
-    r"\b("
-    r"pdf|pdfs|document|documents|doc|docs|uploaded|upload|file|files|"
-    r"resume|cv|projects?|experience|skills?|education|internship|internships|"
-    r"summary|summarize|summarise|chapter|section|page|pages|excerpt|excerpts|"
-    r"syllabus|notes|slides|paper|report|thesis|assignment|lecture|textbook|"
-    r"according\s+to|in\s+the\s+(?:pdf|doc|document|file|resume)|"
-    r"from\s+the\s+(?:pdf|doc|document|file|resume)"
+    r"\b(?:"
+    r"(?:this|the|my|our|your|uploaded)\s+"
+    r"(?:pdf|pdfs|document|documents|doc|docs|file|files|resume|cv|"
+    r"paper|report|thesis|syllabus|notes|slides|assignment|lecture|textbook)|"
+    r"my\s+uploaded|"
+    r"(?:resume|cv|pdf|document|doc|file)\s+"
+    r"(?:projects?|skills?|experience|education|summary|content|contents|details?|sections?)|"
+    r"(?:summarize|summarise)\s+(?:the|this|my|our|uploaded)|"
+    r"(?:page|chapter|section)\s+\d+|"
+    r"according\s+to\s+(?:the|this|my|our|uploaded)|"
+    r"(?:in|from|on|of)\s+(?:the|this|my|our|uploaded)\s+"
+    r"(?:pdf|pdfs|doc|docs|document|documents|file|files|resume|cv|paper|report|notes|slides)"
     r")\b",
     re.IGNORECASE,
 )
+
+
+def _normalize_history(
+    history: Optional[List[Any]],
+    max_messages: int = 8,
+) -> List[Dict[str, str]]:
+    """Normalise incoming chat history into a bounded list of {role, content} dicts."""
+    if not history:
+        return []
+
+    normalised: List[Dict[str, str]] = []
+    for item in history:
+        if isinstance(item, dict):
+            role = str(item.get("role", "")).strip().lower()
+            content = str(item.get("content", "")).strip()
+        else:
+            role = str(getattr(item, "role", "")).strip().lower()
+            content = str(getattr(item, "content", "")).strip()
+
+        if role in {"user", "assistant"} and content:
+            normalised.append({"role": role, "content": content})
+
+    return normalised[-max_messages:]
+
+
+def _format_history_block(
+    history: Optional[List[Dict[str, str]]],
+    max_messages: int = 8,
+    max_chars_per_msg: int = 1200,
+) -> str:
+    """Format recent conversation messages as readable context for LLM prompts."""
+    items = _normalize_history(history, max_messages=max_messages)
+    if not items:
+        return "(No prior conversation history)"
+
+    lines: List[str] = []
+    for item in items:
+        speaker = "User" if item["role"] == "user" else "Assistant"
+        text = item["content"]
+        if len(text) > max_chars_per_msg:
+            text = text[:max_chars_per_msg].rstrip() + "…"
+        lines.append(f"{speaker}: {text}")
+    return "\n".join(lines)
 
 
 def _has_uploaded_documents() -> bool:
@@ -289,10 +337,12 @@ class AgentState(TypedDict):
     query: str
     top_k: int
     document_ids: Optional[List[str]]
+    history: List[Dict[str, str]]
 
     # Routing
     route: str           # RETRIEVAL | CALCULATOR | DIRECT
     route_reason: str
+    routing_method: str  # deterministic | llm | fallback
 
     # Retrieval
     retrieved_chunks: List[SourceChunk]
@@ -323,15 +373,22 @@ def _client() -> genai.Client:
 # Node 1: classify_query
 # ─────────────────────────────────────────────────────────────────────────────
 
-CLASSIFY_PROMPT = """You are a query router for an AI teaching assistant. Your task is to classify the user's query into exactly one of three categories.
+CLASSIFY_PROMPT = """You are a query router for GlassBox AI. Classify the user's current query into exactly one of three routes: RETRIEVAL, CALCULATOR, or DIRECT.
 
-User Query: {query}
 Uploaded Documents Available: {docs_available}
 
-Categories:
-- RETRIEVAL: The question is about a specific topic, concept, or content that is likely covered in uploaded PDF documents. When uploaded documents are available, prefer RETRIEVAL for questions that may refer to their content.
-- CALCULATOR: The question involves a mathematical calculation, arithmetic expression, or numerical computation that can be evaluated programmatically.
-- DIRECT: The question is a general conversational question, greeting, or question that does not require document retrieval or calculation.
+Recent Conversation History:
+{history}
+
+Current User Query: {query}
+
+Route Definitions:
+- RETRIEVAL: Choose ONLY when the user explicitly asks about uploaded PDF documents (e.g., summarizing a file, checking skills/projects in a resume, reading a page/section) OR asks a follow-up referring to an ongoing document-grounded discussion (e.g., "explain the second project", "what else does it mention?").
+- CALCULATOR: Choose ONLY for explicit mathematical calculations, arithmetic expressions, or numerical computations that can be evaluated programmatically (e.g., "2 + 2", "2^10 + 150"). Do NOT choose CALCULATOR for conceptual questions mentioning "score" or "calculate" (e.g., "what information do you need to calculate the ATS score?").
+- DIRECT: Choose for general conversation, greetings, personal statements or follow-ups about things shared in chat (e.g., "My name is Adity", "What is my name?"), general technical/programming/AI explanations (e.g., "What is RAG?", "Explain LangGraph", "What are embeddings?", "Why is Python used in AI?"), clarifications or meta-questions (e.g., "What information do you need to calculate the ATS score?"), and questions that do not require uploaded document evidence.
+
+CRITICAL RULE:
+- Uploaded Documents Available being "yes" MUST NOT by itself push general technical questions, personal chat questions, or clarification questions into RETRIEVAL.
 
 Respond with ONLY a JSON object in this exact format:
 {{"route": "RETRIEVAL|CALCULATOR|DIRECT", "reason": "one sentence explanation"}}"""
@@ -341,8 +398,14 @@ def classify_query(state: AgentState) -> Dict[str, Any]:
     """Node: classify the query into RETRIEVAL, CALCULATOR, or DIRECT."""
     query = state["query"]
     document_ids = state.get("document_ids")
+    history = state.get("history") or []
     has_uploaded_docs = bool(document_ids) or _has_uploaded_documents()
-    logger.info("Classifying query: %r (docs_available=%s)", query[:80], has_uploaded_docs)
+    logger.info(
+        "Classifying query: %r (docs_available=%s, history_len=%d)",
+        query[:80],
+        has_uploaded_docs,
+        len(history),
+    )
 
     local_match = _detect_local_intent(query, document_ids, has_uploaded_docs)
     if local_match is not None:
@@ -351,6 +414,7 @@ def classify_query(state: AgentState) -> Dict[str, Any]:
         return {
             "route": route,
             "route_reason": reason,
+            "routing_method": "deterministic",
             "tools_called": ["classify_query"],
             "latency": {},
         }
@@ -359,10 +423,12 @@ def classify_query(state: AgentState) -> Dict[str, Any]:
     prompt = CLASSIFY_PROMPT.format(
         query=query,
         docs_available="yes" if has_uploaded_docs else "no",
+        history=_format_history_block(history, max_messages=6, max_chars_per_msg=500),
     )
 
     default_route = "RETRIEVAL" if has_uploaded_docs else "DIRECT"
     route = default_route
+    routing_method = "llm"
     reason = (
         "Defaulting to document retrieval because uploaded documents are available."
         if has_uploaded_docs
@@ -380,26 +446,37 @@ def classify_query(state: AgentState) -> Dict[str, Any]:
                 temperature=0.0,
             ),
         )
-        raw = response.text.strip()
+        raw = (response.text or "").strip()
 
         # Parse JSON
+        parsed_valid_route = True
         try:
             data = json.loads(raw)
         except json.JSONDecodeError:
             # Fallback: regex extraction
             m = re.search(r'"route"\s*:\s*"(\w+)"', raw)
             r_m = re.search(r'"reason"\s*:\s*"([^"]+)"', raw)
+            if not m:
+                parsed_valid_route = False
             data = {
                 "route": m.group(1) if m else default_route,
-                "reason": r_m.group(1) if r_m else "Could not parse reason.",
+                "reason": r_m.group(1) if r_m else "Classifier returned non-JSON output; applied fallback route.",
             }
 
         raw_route = str(data.get("route", default_route)).upper()
         if raw_route not in {"RETRIEVAL", "CALCULATOR", "DIRECT"}:
             raw_route = default_route
+            routing_method = "fallback"
+            reason = (
+                f"Classifier returned invalid route; falling back to {default_route.lower()}."
+            )
+        elif not parsed_valid_route:
+            routing_method = "fallback"
+            reason = str(data.get("reason", ""))
+        else:
+            reason = str(data.get("reason", ""))
 
         route = raw_route
-        reason = str(data.get("reason", ""))
 
     except Exception as exc:
         error_code, _ = _classify_gemini_error(exc)
@@ -410,6 +487,7 @@ def classify_query(state: AgentState) -> Dict[str, Any]:
             default_route,
         )
         route = default_route
+        routing_method = "fallback"
         if has_uploaded_docs:
             reason = (
                 f"Classifier unavailable ({error_code}); preferring document retrieval "
@@ -421,10 +499,11 @@ def classify_query(state: AgentState) -> Dict[str, Any]:
                 "defaulting to direct response."
             )
 
-    logger.info("Route: %s — %s", route, reason)
+    logger.info("Route: %s (%s) — %s", route, routing_method, reason)
     return {
         "route": route,
         "route_reason": reason,
+        "routing_method": routing_method,
         "tools_called": ["classify_query"],
         "latency": {},
     }
@@ -525,16 +604,27 @@ def calculator(state: AgentState) -> Dict[str, Any]:
 # Node 2c: direct_response (DIRECT path)
 # ─────────────────────────────────────────────────────────────────────────────
 
-DIRECT_PROMPT = """You are GlassBox AI, an educational AI teaching assistant. 
-Answer the following question helpfully and concisely.
-Do not reference uploaded documents unless the user explicitly asks.
+DIRECT_PROMPT = """You are GlassBox AI, an intelligent, helpful general-purpose AI assistant and technical tutor.
 
-User: {query}"""
+## Recent Conversation History
+{history}
+
+## Current User Message
+User: {query}
+
+## Instructions
+1. Answer general, technical, programming, and AI questions clearly, accurately, and concisely.
+2. Use Recent Conversation History to understand follow-up questions and remember information shared earlier by the user in this active conversation (such as their name, goals, or previous questions).
+3. If a request requires missing inputs or context (for example, evaluating a resume's ATS score without a target job description or resume), do NOT invent a score or guess blindly; clearly explain what information is missing and ask for it.
+4. Never invent a universal ATS score without a defined evaluation method and a target job description.
+5. If you are uncertain about something or lack facts, admit uncertainty honestly instead of fabricating facts, and avoid unnecessary refusals.
+6. Do not claim to have read uploaded PDFs unless the user explicitly retrieves document content."""
 
 
 def direct_response(state: AgentState) -> Dict[str, Any]:
     """Node: generate a direct conversational response without retrieval."""
     query = state["query"]
+    history = state.get("history") or []
     t0 = time.monotonic()
 
     client = _client()
@@ -546,9 +636,12 @@ def direct_response(state: AgentState) -> Dict[str, Any]:
             client,
             model=settings.gemini_model,
             fallback_model=getattr(settings, "gemini_fallback_model", None),
-            contents=DIRECT_PROMPT.format(query=query),
+            contents=DIRECT_PROMPT.format(
+                query=query,
+                history=_format_history_block(history, max_messages=8),
+            ),
         )
-        answer = response.text
+        answer = response.text or answer
     except Exception as exc:
         error_code, user_msg = _classify_gemini_error(exc)
         logger.error("Direct response generation failed (%s): %s", error_code, exc)
@@ -577,23 +670,29 @@ def direct_response(state: AgentState) -> Dict[str, Any]:
 # Node 3: answer_generation (RETRIEVAL path)
 # ─────────────────────────────────────────────────────────────────────────────
 
-GENERATION_PROMPT = """You are GlassBox AI, an educational AI teaching assistant with access to uploaded PDF documents.
+GENERATION_PROMPT = """You are GlassBox AI, an explainable AI assistant answering questions about uploaded PDF documents.
 
-Answer the user's question using ONLY the information from the retrieved document excerpts provided below.
-
-## Retrieved Document Excerpts
+## Retrieved Document Excerpts (Ground-Truth Document Evidence)
 
 {context}
+
+## Recent Conversation History (Conversational Context Only — NOT Document Evidence)
+
+{history}
 
 ## User Question
 {query}
 
 ## Instructions
-1. Answer based strictly on the retrieved excerpts above.
-2. Cite sources using this format: (Source: filename.pdf, Page X)
-3. If the retrieved excerpts do not contain enough information to answer the question, say explicitly: "The uploaded documents do not provide sufficient information to answer this question."
-4. Do NOT invent facts, page numbers, or citations.
-5. Do NOT use general knowledge to fill gaps — only use what is in the excerpts.
+1. Base all factual claims about the uploaded documents strictly on the Retrieved Document Excerpts above.
+2. Cite document facts using this format: (Source: filename.pdf, Page X). Keep all citations tied strictly to the retrieved excerpts above.
+3. Use Recent Conversation History ONLY to resolve follow-up references (such as "the second project", "that section", or a target job description shared earlier in chat). NEVER treat conversation history as evidence from uploaded PDFs and NEVER cite conversation history as a PDF source.
+4. Handling missing external inputs and clarifications:
+   - If the user asks for an evaluation, comparison, or score that requires external criteria missing from the question, conversation history, and documents (such as calculating an ATS score without a target job description or internship role), do NOT invent a universal ATS score and do NOT give only a generic refusal. Ask clearly for the missing input.
+   - Specifically, for an ATS score or compatibility request without a job description/role, respond clearly along these lines: "To evaluate your resume's ATS compatibility, please share the target job description or internship role. I can then compare your resume against the job requirements, relevant skills, experience and keywords."
+   - If a target job description IS provided in the question or conversation history, compare the retrieved resume excerpts against those requirements while keeping all resume claims cited to the retrieved chunks (and do not invent an arbitrary numerical ATS score without a defined scoring formula).
+5. If the user asks solely about facts that should appear in the uploaded documents and the retrieved excerpts genuinely do not contain enough information, say explicitly: "The uploaded documents do not provide sufficient information to answer this question." and briefly clarify what detail is missing if helpful.
+6. Do NOT invent facts, page numbers, or citations. Do NOT use general knowledge to fill gaps in document claims.
 
 Provide a clear, well-structured answer:"""
 
@@ -601,6 +700,7 @@ Provide a clear, well-structured answer:"""
 def answer_generation(state: AgentState) -> Dict[str, Any]:
     """Node: generate a grounded answer from retrieved chunks."""
     query = state["query"]
+    history = state.get("history") or []
     chunks: List[SourceChunk] = state.get("retrieved_chunks", [])
     t0 = time.monotonic()
 
@@ -634,9 +734,13 @@ def answer_generation(state: AgentState) -> Dict[str, Any]:
             client,
             model=settings.gemini_model,
             fallback_model=getattr(settings, "gemini_fallback_model", None),
-            contents=GENERATION_PROMPT.format(query=query, context=context),
+            contents=GENERATION_PROMPT.format(
+                query=query,
+                context=context,
+                history=_format_history_block(history, max_messages=8),
+            ),
         )
-        answer = response.text
+        answer = response.text or answer
     except Exception as exc:
         error_code, user_msg = _classify_gemini_error(exc)
         logger.error("Answer generation failed (%s): %s", error_code, exc)
@@ -746,6 +850,7 @@ def run_agent(
     query: str,
     top_k: int = 5,
     document_ids: Optional[List[str]] = None,
+    history: Optional[List[Any]] = None,
 ) -> AgentState:
     """
     Execute the full agent pipeline for a user query.
@@ -758,8 +863,10 @@ def run_agent(
         "query": query,
         "top_k": top_k,
         "document_ids": document_ids,
+        "history": _normalize_history(history, max_messages=8),
         "route": "",
         "route_reason": "",
+        "routing_method": "",
         "retrieved_chunks": [],
         "answer": "",
         "evaluation": None,

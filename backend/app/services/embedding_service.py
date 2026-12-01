@@ -12,12 +12,9 @@ Design decisions:
 """
 from __future__ import annotations
 
-import asyncio
 import json
 import logging
 import time
-from datetime import datetime, timezone
-from pathlib import Path
 from typing import Dict, List, Optional
 
 import chromadb
@@ -187,8 +184,6 @@ def delete_document_chunks(document_id: str) -> int:
 # ─────────────────────────────────────────────────────────────────────────────
 # Document metadata persistence (survives restarts)
 # ─────────────────────────────────────────────────────────────────────────────
-
-_METADATA_LOCK = asyncio.Lock()
 
 
 def load_metadata() -> List[Dict]:

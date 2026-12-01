@@ -1,4 +1,4 @@
-import type { ChatResponse } from '../../types';
+import type { ChatResponse, RoutingMethod } from '../../types';
 import { GitBranch, Cpu, CheckCircle, Loader2 } from 'lucide-react';
 
 interface Props {
@@ -13,13 +13,53 @@ const ROUTE_META: Record<string, { color: string; bg: string; border: string; la
 };
 
 const TOOL_DESCRIPTIONS: Record<string, string> = {
-  classify_query: 'LLM classified query and selected route',
   retrieve_documents: 'Embedded query → searched ChromaDB → returned top-k chunks',
   answer_generation: 'LLM generated grounded answer from retrieved chunks',
   grounding_evaluation: 'LLM-as-Judge evaluated answer against evidence',
   calculator: 'AST-safe arithmetic evaluator executed expression',
   direct_response: 'LLM generated conversational response',
 };
+
+const ROUTING_METHOD_LABELS: Record<RoutingMethod, string> = {
+  deterministic: 'Deterministic fast-path',
+  llm: 'LLM-based routing',
+  fallback: 'Fallback routing',
+};
+
+function getRoutingMethod(response: ChatResponse): RoutingMethod {
+  if (response.routing_method) {
+    return response.routing_method;
+  }
+  const reason = response.route_reason ?? '';
+  if (
+    reason.startsWith('Local intent detection') ||
+    reason.startsWith('Explicit document filter')
+  ) {
+    return 'deterministic';
+  }
+  if (
+    reason.startsWith('Classifier unavailable') ||
+    reason.startsWith('Classifier returned') ||
+    reason.startsWith('Defaulting to')
+  ) {
+    return 'fallback';
+  }
+  return 'llm';
+}
+
+function getToolDescription(tool: string, response: ChatResponse): string {
+  if (tool === 'classify_query') {
+    const method = getRoutingMethod(response);
+    if (method === 'deterministic') {
+      return 'Deterministic fast-path matched intent and selected route (skipped LLM)';
+    }
+    if (method === 'fallback') {
+      return 'LLM classifier unavailable or invalid; applied fallback route';
+    }
+    return 'LLM classified query and selected route';
+  }
+  return TOOL_DESCRIPTIONS[tool] ?? 'Executed successfully';
+}
 
 export function ExecutionTrace({ response, isLoading }: Props) {
   if (isLoading) {
@@ -43,16 +83,22 @@ export function ExecutionTrace({ response, isLoading }: Props) {
   }
 
   const meta = ROUTE_META[response.route] ?? ROUTE_META.DIRECT;
+  const routingMethod = getRoutingMethod(response);
 
   return (
     <div className="p-5 space-y-5">
       {/* Route badge */}
       <div>
         <label className="text-xs text-gray-600 font-medium uppercase tracking-wider">Selected Route</label>
-        <div className={`mt-2 inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border ${meta.bg} ${meta.border}`}>
-          <GitBranch size={13} className={meta.color} />
-          <span className={`text-sm font-semibold ${meta.color}`}>{response.route}</span>
-          <span className="text-xs text-gray-500">— {meta.label}</span>
+        <div className="mt-2 flex flex-wrap items-center gap-2">
+          <div className={`inline-flex items-center gap-2 px-3 py-1.5 rounded-lg border ${meta.bg} ${meta.border}`}>
+            <GitBranch size={13} className={meta.color} />
+            <span className={`text-sm font-semibold ${meta.color}`}>{response.route}</span>
+            <span className="text-xs text-gray-500">— {meta.label}</span>
+          </div>
+          <span className="text-xs font-mono px-2.5 py-1.5 rounded-lg bg-[#161922] border border-[#1e2232] text-gray-400">
+            {ROUTING_METHOD_LABELS[routingMethod]}
+          </span>
         </div>
       </div>
 
@@ -87,7 +133,7 @@ export function ExecutionTrace({ response, isLoading }: Props) {
                   <CheckCircle size={12} className="text-emerald-400 ml-auto" />
                 </div>
                 <p className="text-xs text-gray-600 mt-0.5 ml-4">
-                  {TOOL_DESCRIPTIONS[tool] ?? 'Executed successfully'}
+                  {getToolDescription(tool, response)}
                 </p>
               </div>
             </div>

@@ -16,11 +16,10 @@ from app.schemas import DeleteResponse, DocumentRecord, UploadResponse
 from app.services.embedding_service import (
     add_metadata_record,
     delete_document_chunks,
-    get_or_create_collection,
+    get_metadata_record,
     ingest_chunks,
     load_metadata,
     remove_metadata_record,
-    get_metadata_record,
 )
 from app.services.pdf_service import process_pdf
 
@@ -31,8 +30,8 @@ router = APIRouter()
 @router.post("/upload", response_model=UploadResponse, status_code=status.HTTP_201_CREATED)
 async def upload_document(
     file: UploadFile = File(..., description="PDF file to upload"),
-    chunk_size: int = Form(default=1000, ge=200, le=5000),
-    chunk_overlap: int = Form(default=150, ge=0),
+    chunk_size: int = Form(default=settings.default_chunk_size, ge=200, le=5000),
+    chunk_overlap: int = Form(default=settings.default_chunk_overlap, ge=0),
 ) -> UploadResponse:
     """Upload and ingest a PDF document into the vector store."""
 

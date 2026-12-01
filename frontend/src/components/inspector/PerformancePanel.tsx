@@ -80,7 +80,10 @@ export function PerformancePanel({ response, isLoading }: Props) {
       label: 'Generation',
       value: latency.generation_ms,
       color: 'bg-cyan-500',
-      note: 'LLM answer generation (Gemini API)',
+      note:
+        route === 'CALCULATOR'
+          ? 'N/A — answered deterministically by calculator'
+          : 'LLM answer generation (Gemini API)',
     },
     {
       label: 'Evaluation',
@@ -92,7 +95,7 @@ export function PerformancePanel({ response, isLoading }: Props) {
       label: 'Total (wall clock)',
       value: totalMs,
       color: 'bg-gradient-to-r from-blue-500 to-purple-500',
-      note: 'Measured with monotonic timer — includes all overhead',
+      note: 'Measured with monotonic timer — includes routing and pipeline overhead',
     },
   ];
 

@@ -1,5 +1,5 @@
 import { useRef, DragEvent, useState } from 'react';
-import { FileUp, Loader2, AlertCircle, CheckCircle, Settings } from 'lucide-react';
+import { FileUp, Loader2, AlertCircle, Settings } from 'lucide-react';
 
 interface PDFUploadProps {
   isUploading: boolean;
@@ -25,15 +25,12 @@ export function PDFUpload({
   const fileInputRef = useRef<HTMLInputElement>(null);
   const [isDragOver, setIsDragOver] = useState(false);
   const [showSettings, setShowSettings] = useState(false);
-  const [lastSuccess, setLastSuccess] = useState(false);
 
   const handleFile = (file: File) => {
     if (!file.name.toLowerCase().endsWith('.pdf')) {
       return;
     }
-    setLastSuccess(false);
     onUpload(file);
-    setLastSuccess(true);
   };
 
   const handleDrop = (e: DragEvent) => {

@@ -1,4 +1,3 @@
-import { useState } from 'react';
 import { LeftPanel } from './components/layout/LeftPanel';
 import { RightPanel } from './components/layout/RightPanel';
 import { useChat } from './hooks/useChat';

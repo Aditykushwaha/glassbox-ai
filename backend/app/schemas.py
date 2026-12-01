@@ -4,8 +4,7 @@ All request and response models for the API layer.
 """
 from __future__ import annotations
 
-from datetime import datetime
-from typing import Any, Dict, List, Optional
+from typing import List, Literal, Optional
 
 from pydantic import BaseModel, Field, field_validator
 
@@ -57,12 +56,31 @@ class DeleteResponse(BaseModel):
 # Chat request / response
 # ─────────────────────────────────────────────────────────────────────────────
 
+class ChatMessage(BaseModel):
+    """A single conversational turn passed as session context."""
+    role: Literal["user", "assistant"]
+    content: str = Field(..., min_length=1, max_length=20000)
+
+    @field_validator("content")
+    @classmethod
+    def content_not_blank(cls, v: str) -> str:
+        stripped = v.strip()
+        if not stripped:
+            raise ValueError("Conversation message content cannot be blank.")
+        return stripped
+
+
 class ChatRequest(BaseModel):
     query: str = Field(..., min_length=1, max_length=2000, description="User question")
     top_k: int = Field(default=5, ge=1, le=20, description="Number of chunks to retrieve")
     document_ids: Optional[List[str]] = Field(
         default=None,
         description="Restrict retrieval to these document IDs. null = all documents.",
+    )
+    history: List[ChatMessage] = Field(
+        default_factory=list,
+        max_length=100,
+        description="Recent conversation messages for session context.",
     )
 
     @field_validator("document_ids")
@@ -107,29 +125,8 @@ class ChatResponse(BaseModel):
     answer: str
     route: str                          # RETRIEVAL | CALCULATOR | DIRECT
     route_reason: str
+    routing_method: Optional[str] = None  # deterministic | llm | fallback
     tools_called: List[str]
     retrieved_sources: List[SourceChunk] = []
     evaluation: Optional[EvaluationResult] = None
     latency: LatencyMetrics
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Internal agent state (not exposed directly in API)
-# ─────────────────────────────────────────────────────────────────────────────
-
-class ChunkMetadata(BaseModel):
-    """Metadata stored alongside each embedding in ChromaDB."""
-    document_id: str
-    filename: str
-    page_number: int    # 1-based
-    chunk_index: int
-    chunk_id: str
-
-
-# ─────────────────────────────────────────────────────────────────────────────
-# Error response
-# ─────────────────────────────────────────────────────────────────────────────
-
-class ErrorResponse(BaseModel):
-    detail: str
-    error_type: Optional[str] = None
