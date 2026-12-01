@@ -1,4 +1,4 @@
-![alt text](image.png)
+![alt text](image-1.png)
 
 
 # GlassBox AI — Explainable Agentic RAG Copilot
