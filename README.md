@@ -1,3 +1,6 @@
+![alt text](image.png)
+
+
 # GlassBox AI — Explainable Agentic RAG Copilot
 
 A full-stack **Retrieval-Augmented Generation (RAG)** application with an explainable agentic pipeline. GlassBox AI surfaces every step of query handling—intent routing, retrieved document chunks with cosine similarity scores, LLM-as-Judge grounding evaluation, and per-stage latency—in a live inspector UI alongside chat.
